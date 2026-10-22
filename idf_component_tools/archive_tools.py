@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2022-2025 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 """Set of tools to work with archives"""
 
@@ -83,7 +83,9 @@ def unpack_tar(file, destination_directory):
         raise ArchiveError(f'{file} is not a valid tar archive')
 
     try:
-        tar.extractall(destination_directory)  # noqa: S202
+        tar.extractall(destination_directory, filter='data')
+    except tarfile.FilterError as e:
+        raise ArchiveError(f'Cannot extract archive "{file}": {e}') from e
     finally:
         tar.close()
 

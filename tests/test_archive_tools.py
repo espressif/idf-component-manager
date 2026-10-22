@@ -1,6 +1,7 @@
-# SPDX-FileCopyrightText: 2022-2025 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 
+import io
 import os
 import shutil
 import tarfile
@@ -94,3 +95,90 @@ class TestUtilsArchive:
         # Verify: no absolute paths, files stored at top-level (relative './')
         assert all(not n.startswith('/') for n in names)
         assert './file.txt' in names
+
+
+SENTINEL_PAYLOAD = 'tar-slip-sentinel'
+
+
+class TestTarExtractionSafety:
+    """Archives downloaded from a registry must never write outside the destination.
+
+    Covers the classic tar extraction path traversal (CWE-22, CVE-2007-4559):
+    ``../`` members, absolute member paths, and symlinks pointing outside the
+    destination directory.
+    """
+
+    @staticmethod
+    def _make_archive(path, members):
+        with tarfile.open(path, 'w:gz') as tar:
+            for name, kind, payload in members:
+                info = tarfile.TarInfo(name)
+                if kind == 'file':
+                    data = payload.encode()
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+                elif kind == 'symlink':
+                    info.type = tarfile.SYMTYPE
+                    info.linkname = payload
+                    tar.addfile(info)
+
+    def _destination(self, tmp_path):
+        destination = tmp_path / 'components' / 'cmp'
+        destination.mkdir(parents=True)
+        return destination
+
+    def test_rejects_parent_directory_member(self, tmp_path):
+        archive = tmp_path / 'evil.tar.gz'
+        self._make_archive(archive, [('../escape.txt', 'file', SENTINEL_PAYLOAD)])
+
+        with pytest.raises(ArchiveError, match='Cannot extract archive'):
+            unpack_archive(str(archive), str(self._destination(tmp_path)))
+
+        assert not (tmp_path / 'escape.txt').exists()
+
+    def test_absolute_path_member_cannot_escape(self, tmp_path):
+        archive = tmp_path / 'evil.tar.gz'
+        escape = tmp_path / 'absolute_escape.txt'
+        self._make_archive(archive, [(str(escape), 'file', SENTINEL_PAYLOAD)])
+
+        destination = self._destination(tmp_path)
+        try:
+            unpack_archive(str(archive), str(destination))
+        except ArchiveError:
+            # Rejected outright is fine as well.
+            pass
+
+        # Either rejected, or the leading slash is stripped and the member is
+        # extracted inside the destination. Nothing may land at the absolute path.
+        assert not escape.exists()
+
+    def test_rejects_symlink_pointing_outside(self, tmp_path):
+        archive = tmp_path / 'evil.tar.gz'
+        self._make_archive(
+            archive,
+            [
+                ('link', 'symlink', str(tmp_path / 'outside')),
+                ('link/escape.txt', 'file', SENTINEL_PAYLOAD),
+            ],
+        )
+
+        with pytest.raises(ArchiveError, match='Cannot extract archive'):
+            unpack_archive(str(archive), str(self._destination(tmp_path)))
+
+        assert not (tmp_path / 'outside').exists()
+
+    def test_extracts_benign_archive(self, tmp_path):
+        archive = tmp_path / 'good.tar.gz'
+        self._make_archive(
+            archive,
+            [
+                ('./CMakeLists.txt', 'file', 'idf_component_register(SRCS "main.c")'),
+                ('./include/cmp.h', 'file', '#pragma once'),
+            ],
+        )
+
+        destination = self._destination(tmp_path)
+        unpack_archive(str(archive), str(destination))
+
+        assert (destination / 'CMakeLists.txt').is_file()
+        assert (destination / 'include' / 'cmp.h').is_file()
