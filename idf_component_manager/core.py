@@ -305,7 +305,10 @@ class ComponentManager:
                     continue
 
                 with tarfile.open(archive_path, mode='r:gz') as tar:
-                    tar.extractall(project_path)  # noqa: S202
+                    try:
+                        tar.extractall(project_path, filter='data')
+                    except tarfile.FilterError as e:
+                        raise FatalError(f'Cannot extract example archive: {e}') from e
 
             notice(
                 'Example "{}" successfully downloaded to {}'.format(
