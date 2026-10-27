@@ -2,7 +2,7 @@
     "versions": [
         {
             "targets": [],
-            "component_hash": "504486bd41aee8dc87a68c23ba5666403b41ed4f4385c74950b0a49946a3c773",
+            "component_hash": "7eb4ea0f104dba4b3eaa54e9b45d46bb1a2626c8919f1cf1379213974a6d62bf",
             "uploader": "dmitry",
             "description": "This component is an example, to be used with the IDF component manager.",
             "discussion": "",

@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2022-2024 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 """Tools for hashing and hash validation for whole packages"""
 
@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from idf_component_tools.errors import ProcessingError
 from idf_component_tools.file_tools import filtered_paths
 
-from .constants import BLOCK_SIZE
+from .constants import BLOCK_SIZE, CHECKSUMS_FILENAME
 
 
 def hash_object(obj: t.Any) -> str:
@@ -78,3 +78,12 @@ def hash_dir(
         sha.update(hash_file(file_path).encode('utf-8'))
 
     return sha.hexdigest()
+
+
+def hash_all_files(root: t.Union[str, Path]) -> str:
+    """Calculate the component hash of every file of a component.
+
+    :param root: Path to the component
+    :return: SHA-256 hex digest of the component's files
+    """
+    return hash_dir(root, exclude={CHECKSUMS_FILENAME}, exclude_default=False)

@@ -59,3 +59,5 @@ Example README files (``README.md`` and language variants) will be processed and
 *************************
 
 The component processing computes checksums for the packaged files and publishes a checksums file alongside component artifacts so clients can verify integrity.
+
+The file names ``CHECKSUMS.json`` and ``.component_hash`` are reserved for the IDF Component Manager, which writes them after a download. A component must not contain them in its root: ``compote component pack``, ``compote component upload`` and the registry reject such components.

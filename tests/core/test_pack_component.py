@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2024-2025 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 import os
 import shutil
@@ -58,6 +58,30 @@ def test_pack_component_version_from_CLI_and_not_in_manifest(tmp_path, release_c
     unpack_archive(os.path.join(component_manager.default_dist_path, 'cmp_2.3.4.tgz'), tempdir)
     manifest = ManifestManager(tempdir, 'cmp').load()
     assert manifest.version == '2.3.4'
+
+
+@pytest.mark.parametrize(
+    'files_section, filename',
+    [
+        # not on the default exclude list
+        ({}, 'CHECKSUMS.json'),
+        # use_gitignore doesn't apply the default exclude list, which skips .component_hash
+        ({'use_gitignore': True}, '.component_hash'),
+    ],
+)
+def test_pack_component_rejects_reserved_file(
+    tmp_path, release_component_path, files_section, filename
+):
+    copy_into(release_component_path, str(tmp_path))
+    manifest_path = tmp_path / MANIFEST_FILENAME
+    yaml = YAML()
+    manifest = yaml.load(manifest_path)
+    manifest['files'] = files_section
+    yaml.dump(manifest, manifest_path)
+    (tmp_path / filename).write_text('{}')
+
+    with pytest.raises(FatalError, match='reserved for the IDF Component Manager'):
+        ComponentManager(path=str(tmp_path)).pack_component('cmp', '2.3.4')
 
 
 def test_pack_component_no_version_provided(tmp_path, release_component_path):
