@@ -22,7 +22,12 @@ from ruamel.yaml import YAML, CommentedMap
 
 from idf_component_manager.utils import ComponentSource, VersionSolverResolution
 from idf_component_tools import ComponentManagerSettings, debug
-from idf_component_tools.archive_tools import pack_archive, unpack_archive
+from idf_component_tools.archive_tools import (
+    ArchiveError,
+    pack_archive,
+    safe_extractall,
+    unpack_archive,
+)
 from idf_component_tools.build_system_tools import build_name, get_idf_path, is_component
 from idf_component_tools.config import root_managed_components_dir
 from idf_component_tools.constants import MANIFEST_FILENAME
@@ -255,8 +260,8 @@ class ComponentManager:
 
                 with tarfile.open(archive_path, mode='r:gz') as tar:
                     try:
-                        tar.extractall(project_path, filter='data')
-                    except tarfile.FilterError as e:
+                        safe_extractall(tar, project_path)
+                    except ArchiveError as e:
                         raise FatalError(f'Cannot extract example archive: {e}') from e
 
             notice(

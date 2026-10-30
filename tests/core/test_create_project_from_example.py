@@ -9,7 +9,7 @@ import pytest
 
 from idf_component_manager.core import ComponentManager
 from idf_component_tools import LOGGING_NAMESPACE
-from idf_component_tools.archive_tools import pack_archive
+from idf_component_tools.archive_tools import HAS_TAR_EXTRACTION_FILTER, pack_archive
 from idf_component_tools.errors import FatalError, FetchingError
 from idf_component_tools.registry.multi_storage_client import MultiStorageClient
 from tests.network_test_utils import use_vcr_or_real_env
@@ -133,6 +133,10 @@ def test_create_example_reports_all_download_errors(tmp_path, monkeypatch):
         assert url in str(e.value)
 
 
+@pytest.mark.skipif(
+    not HAS_TAR_EXTRACTION_FILTER,
+    reason='Python without tar extraction filters (PEP 706)',
+)
 def test_create_example_rejects_archive_with_path_traversal(tmp_path, monkeypatch):
     """Example archives with ``..`` members must not escape the project directory."""
     archive_path = tmp_path / 'evil.tgz'
