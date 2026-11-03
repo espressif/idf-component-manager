@@ -26,6 +26,7 @@ from idf_component_tools.errors import (
 )
 from idf_component_tools.hash_tools.constants import CHECKSUMS_FILENAME, HASH_FILENAME
 from idf_component_tools.hash_tools.errors import (
+    ChecksumsParseError,
     HashNotEqualError,
     HashNotFoundError,
     HashNotSHA256Error,
@@ -409,7 +410,7 @@ def dependency_validate(component: SolvedComponent, download_path: t.Optional[st
 
     try:
         validate_hashfile_eq_hashdir(download_path)
-    except ValidatingHashError as e:
+    except (ValidatingHashError, ChecksumsParseError) as e:
         raise FetchingError(
             f'The downloaded component "{component.name}" is corrupted. Please try running the command again.\n{e}'
         )

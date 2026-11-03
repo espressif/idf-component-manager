@@ -144,7 +144,7 @@ def legacy_registry_hash_key(name: str, version: str, component_hash: str) -> st
     })
 
 
-def validate_registry_hash(
+def validate_registry_hash_eq_downloaded_files(
     root: t.Union[str, Path], expected_hash: str, *, name: str, version: str
 ) -> None:
     """Validate a component downloaded from the ESP Component Registry against its component hash.

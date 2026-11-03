@@ -8,7 +8,7 @@ from idf_component_tools.hash_tools.errors import HashNotEqualError
 from idf_component_tools.hash_tools.legacy_registry_hashes import LEGACY_REGISTRY_HASHES
 from idf_component_tools.hash_tools.validate import (
     legacy_registry_hash_key,
-    validate_registry_hash,
+    validate_registry_hash_eq_downloaded_files,
 )
 
 LEGACY_HASH = 'a' * 64
@@ -39,12 +39,14 @@ def component(tmp_path):
 
 
 def test_hash_of_every_file_passes(component):
-    validate_registry_hash(component, hash_all_files(component), name=NAME, version=VERSION)
+    validate_registry_hash_eq_downloaded_files(
+        component, hash_all_files(component), name=NAME, version=VERSION
+    )
 
 
 def test_unknown_hash_rejected(component):
     with pytest.raises(HashNotEqualError):
-        validate_registry_hash(component, 'b' * 64, name=NAME, version=VERSION)
+        validate_registry_hash_eq_downloaded_files(component, 'b' * 64, name=NAME, version=VERSION)
 
 
 def test_legacy_hash_passes(component, monkeypatch):
@@ -54,7 +56,7 @@ def test_legacy_hash_passes(component, monkeypatch):
         hash_all_files(component),
     )
 
-    validate_registry_hash(component, LEGACY_HASH, name=NAME, version=VERSION)
+    validate_registry_hash_eq_downloaded_files(component, LEGACY_HASH, name=NAME, version=VERSION)
 
 
 @pytest.mark.parametrize(
@@ -74,14 +76,52 @@ def test_legacy_hash_only_for_its_component_version(component, monkeypatch, name
     )
 
     with pytest.raises(HashNotEqualError):
-        validate_registry_hash(component, LEGACY_HASH, name=name, version=version)
+        validate_registry_hash_eq_downloaded_files(
+            component, LEGACY_HASH, name=name, version=version
+        )
+
+
+@pytest.mark.parametrize(
+    'name, version, stored_hash, files_hash',
+    [
+        # The registry stored the same hash for both versions, but their archives differ
+        (
+            'esphome/dlms_parser',
+            '2.2.1',
+            # pragma: allowlist nextline secret
+            'affd8d7e26ed01882d93690066dcf458e5252d806ed304206ab5dd78de36d864',
+            # pragma: allowlist nextline secret
+            '3c194179af5c58ed4e604ec562bdf6f370328b4e423a29175ae592c47fa9b861',
+        ),
+        (
+            'esphome/dlms_parser',
+            '2.2.2',
+            # pragma: allowlist nextline secret
+            'affd8d7e26ed01882d93690066dcf458e5252d806ed304206ab5dd78de36d864',
+            # pragma: allowlist nextline secret
+            '6236a7fb11d183960c4b8086d07d059765a2073315bdceb904e4c685367b9853',
+        ),
+        (
+            'dejinchen/esp_matter',
+            '1.4.2~1',
+            # pragma: allowlist nextline secret
+            '44bad777b589941d4951d6874a7348fd2bc394a2c7d29f8ab0d5c868d225892a',
+            # pragma: allowlist nextline secret
+            '3bedc0ed7226e53de927627b12993125162f54a3badfc4699357fb7c92d8b88a',
+        ),
+    ],
+)
+def test_real_legacy_entry(name, version, stored_hash, files_hash):
+    key = legacy_registry_hash_key(name, version, stored_hash)
+
+    assert LEGACY_REGISTRY_HASHES[key] == files_hash
 
 
 def test_downloaded_checksums_file_ignored(component):
     expected_hash = hash_all_files(component)
     _write(component, {CHECKSUMS_FILENAME: '{"files": []}'})
 
-    validate_registry_hash(component, expected_hash, name=NAME, version=VERSION)
+    validate_registry_hash_eq_downloaded_files(component, expected_hash, name=NAME, version=VERSION)
 
 
 @pytest.mark.parametrize(
@@ -103,7 +143,9 @@ def test_extra_file_rejected(component, extra_file):
     _write(component, {extra_file: '# injected\n'})
 
     with pytest.raises(HashNotEqualError):
-        validate_registry_hash(component, expected_hash, name=NAME, version=VERSION)
+        validate_registry_hash_eq_downloaded_files(
+            component, expected_hash, name=NAME, version=VERSION
+        )
 
 
 @pytest.mark.parametrize('changed_file', ['CMakeLists.txt', 'examples/hello/main.c'])
@@ -112,7 +154,9 @@ def test_modified_file_rejected(component, changed_file):
     _write(component, {changed_file: 'include(evil.cmake)\n'})
 
     with pytest.raises(HashNotEqualError):
-        validate_registry_hash(component, expected_hash, name=NAME, version=VERSION)
+        validate_registry_hash_eq_downloaded_files(
+            component, expected_hash, name=NAME, version=VERSION
+        )
 
 
 def test_file_at_excluded_path_rejected(tmp_path):
@@ -129,7 +173,7 @@ def test_file_at_excluded_path_rejected(tmp_path):
     _write(root, {'examples/project_include.cmake': '# injected\n'})
 
     with pytest.raises(HashNotEqualError):
-        validate_registry_hash(root, expected_hash, name=NAME, version=VERSION)
+        validate_registry_hash_eq_downloaded_files(root, expected_hash, name=NAME, version=VERSION)
 
 
 def test_file_hidden_by_gitignore_rejected(tmp_path):
@@ -149,4 +193,4 @@ def test_file_hidden_by_gitignore_rejected(tmp_path):
     )
 
     with pytest.raises(HashNotEqualError):
-        validate_registry_hash(root, expected_hash, name=NAME, version=VERSION)
+        validate_registry_hash_eq_downloaded_files(root, expected_hash, name=NAME, version=VERSION)
