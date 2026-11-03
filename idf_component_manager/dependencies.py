@@ -455,14 +455,9 @@ def dependency_validate(component: SolvedComponent, download_path: t.Optional[st
 
     try:
         validate_hashfile_eq_hashdir(download_path)
-        if component.component_hash:
-            validate_hash_eq_hashdir(download_path, component.component_hash)
     except ValidatingHashError as e:
         raise FetchingError(
-            f'The downloaded component "{component.name}" is corrupted. '
-            f'The content of the "managed_components" directory differs from the hash sum '
-            f'recorded in the "dependencies.lock" file. Please do not delete the "managed_components" '
-            f'directory and report this issue to the component registry maintainers.\n{e}'
+            f'The downloaded component "{component.name}" is corrupted. Please try running the command again.\n{e}'
         )
 
 
