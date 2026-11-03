@@ -32,7 +32,7 @@ from idf_component_tools.hash_tools.checksums import ChecksumsManager, Checksums
 from idf_component_tools.hash_tools.constants import CHECKSUMS_FILENAME
 from idf_component_tools.hash_tools.errors import ChecksumsParseError, ValidatingHashError
 from idf_component_tools.hash_tools.validate import (
-    validate_registry_hash,
+    validate_registry_hash_eq_downloaded_files,
 )
 from idf_component_tools.semver import SimpleSpec
 
@@ -302,18 +302,21 @@ class WebServiceSource(BaseSource):
         # Check if component is in the cache
         component_cache_path = self.component_cache_path(component)
 
-        if os.path.exists(component_cache_path) and os.path.isdir(component_cache_path):
+        # The cache is used only if it was fully downloaded (CHECKSUMS.json is copied last)
+        # and still matches the component hash
+        if os.path.isfile(os.path.join(component_cache_path, CHECKSUMS_FILENAME)):
             try:
-                validate_registry_hash(
+                validate_registry_hash_eq_downloaded_files(
                     component_cache_path,
                     component.component_hash,
                     name=self.normalized_name(component.name),
                     version=str(component.version),
                 )
+            except Exception as e:
+                debug('Cannot use the cached component %s: %s', component.name, e)
+            else:
                 copy_directory(component_cache_path, download_path)
                 return download_path
-            except ValidatingHashError:
-                pass
 
         tempdir = tempfile.mkdtemp()
 
@@ -338,6 +341,8 @@ class WebServiceSource(BaseSource):
             # Download archive and unpack to the cache directory
             archive_path = download_archive(url, tempdir)
             unpack_archive(archive_path, component_cache_path)
+            # The cache is used only with the CHECKSUMS.json downloaded from the registry
+            Path(component_cache_path, CHECKSUMS_FILENAME).unlink(missing_ok=True)
 
             debug(
                 'Downloading checksums for component %s@%s from %s',
@@ -350,6 +355,7 @@ class WebServiceSource(BaseSource):
             checksums_path = download_file(checksums_url, tempdir, filename=CHECKSUMS_FILENAME)
             shutil.copy2(checksums_path, component_cache_path)
         except (KeyError, FetchingError) as e:
+            shutil.rmtree(component_cache_path, ignore_errors=True)
             hint(
                 'The download failure may be caused by corrupted local storage. Please check manually.'
             )
@@ -358,12 +364,15 @@ class WebServiceSource(BaseSource):
                     component.name, component.version, str(e)
                 )
             )
+        except Exception:
+            shutil.rmtree(component_cache_path, ignore_errors=True)
+            raise
         finally:
             shutil.rmtree(tempdir)
 
         # Validate in the cache, so a rejected component never reaches the download directory
         try:
-            validate_registry_hash(
+            validate_registry_hash_eq_downloaded_files(
                 component_cache_path,
                 component.component_hash,
                 name=self.normalized_name(component.name),
@@ -377,6 +386,9 @@ class WebServiceSource(BaseSource):
                 f'If the problem persists, please report this issue to the component registry '
                 f'maintainers.\n{e}'
             )
+        except Exception:
+            shutil.rmtree(component_cache_path, ignore_errors=True)
+            raise
 
         copy_directory(component_cache_path, download_path)
 

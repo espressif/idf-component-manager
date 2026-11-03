@@ -8,15 +8,17 @@ from pathlib import Path
 
 import pytest
 
-from idf_component_tools.archive_tools import pack_archive
-from idf_component_tools.errors import FetchingError
+from idf_component_manager.dependencies import dependency_validate
+from idf_component_tools.archive_tools import ArchiveError, pack_archive
+from idf_component_tools.errors import FetchingError, ProcessingError
 from idf_component_tools.hash_tools.calculate import hash_all_files
+from idf_component_tools.hash_tools.checksums import ChecksumsManager
 from idf_component_tools.hash_tools.constants import CHECKSUMS_FILENAME
 from idf_component_tools.hash_tools.legacy_registry_hashes import LEGACY_REGISTRY_HASHES
 from idf_component_tools.hash_tools.validate import legacy_registry_hash_key
 from idf_component_tools.manifest import SolvedComponent
 from idf_component_tools.sources import WebServiceSource
-from idf_component_tools.sources.web_service import download_archive
+from idf_component_tools.sources.web_service import download_archive, download_file
 from idf_component_tools.utils import ComponentVersion
 from tests.network_test_utils import use_vcr_or_real_env
 
@@ -93,6 +95,7 @@ class TestComponentWebServiceSource:
         if os.path.exists(cache_path):
             shutil.rmtree(cache_path, ignore_errors=True)
         shutil.copytree(release_component_path, cache_path)
+        ChecksumsManager(Path(cache_path)).dump()
 
         local_path = source.download(fixture_cmp, download_path)
 
@@ -150,7 +153,7 @@ class LocalRegistry:
         self.path = path
         self.requests = 0
 
-    def serve(self, files):
+    def serve(self, files, symlinks=None):
         """Serve the files as the archive of the version and return the directory they were packed from."""
         served = self.path / 'served'
         shutil.rmtree(served, ignore_errors=True)
@@ -158,6 +161,8 @@ class LocalRegistry:
             file_path = served / name
             file_path.parent.mkdir(parents=True, exist_ok=True)
             file_path.write_text(content)
+        for name, target in (symlinks or {}).items():
+            (served / name).symlink_to(target)
         pack_archive(served, str(self.path / 'cmp.tgz'))
         (self.path / CHECKSUMS_FILENAME).write_text('{}')
         return served
@@ -261,3 +266,99 @@ def test_download_replaces_tampered_cache(local_registry, component, tmp_path):
     component.source.download(component, str(tmp_path / 'second'))
 
     assert not (tmp_path / 'second' / 'project_include.cmake').exists()
+
+
+def test_download_ignores_cache_without_checksums(local_registry, component, tmp_path):
+    """Such a cache was not fully downloaded or was created by a client older than v2.2.0."""
+    component.component_hash = hash_all_files(local_registry.serve(HONEST_FILES))
+    component.source.download(component, str(tmp_path / 'first'))
+    (Path(component.source.component_cache_path(component)) / CHECKSUMS_FILENAME).unlink()
+    requests = local_registry.requests
+
+    component.source.download(component, str(tmp_path / 'second'))
+
+    assert local_registry.requests > requests
+    assert (tmp_path / 'second' / CHECKSUMS_FILENAME).is_file()
+
+
+def test_download_ignores_checksums_file_from_archive(
+    local_registry, component, tmp_path, monkeypatch
+):
+    """A download interrupted after unpacking does not leave a cache that looks complete."""
+    component.component_hash = hash_all_files(
+        local_registry.serve({**HONEST_FILES, CHECKSUMS_FILENAME: '{"files": []}'})
+    )
+
+    def interrupt_checksums_download(*args, **kwargs):
+        if kwargs.get('filename') == CHECKSUMS_FILENAME:
+            raise KeyboardInterrupt
+        return download_file(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(
+            'idf_component_tools.sources.web_service.download_file', interrupt_checksums_download
+        )
+        with pytest.raises(KeyboardInterrupt):
+            component.source.download(component, str(tmp_path / 'first'))
+    requests = local_registry.requests
+
+    component.source.download(component, str(tmp_path / 'second'))
+
+    assert local_registry.requests > requests
+    assert (tmp_path / 'second' / CHECKSUMS_FILENAME).read_text() == '{}'
+
+
+def test_download_removes_cache_when_checksums_download_fails(local_registry, component, tmp_path):
+    component.component_hash = hash_all_files(local_registry.serve(HONEST_FILES))
+    (local_registry.path / CHECKSUMS_FILENAME).unlink()
+
+    with pytest.raises(FetchingError, match='Cannot download component'):
+        component.source.download(component, str(tmp_path / 'managed'))
+
+    assert not Path(component.source.component_cache_path(component)).exists()
+
+
+def test_download_removes_cache_when_archive_cannot_be_unpacked(
+    local_registry, component, tmp_path
+):
+    component.component_hash = hash_all_files(local_registry.serve(HONEST_FILES))
+    (local_registry.path / 'cmp.tgz').write_bytes(b'not an archive')
+
+    with pytest.raises(ArchiveError):
+        component.source.download(component, str(tmp_path / 'managed'))
+
+    assert not Path(component.source.component_cache_path(component)).exists()
+
+
+def test_invalid_checksums_reported_as_corrupted(local_registry, component, tmp_path):
+    component.component_hash = hash_all_files(local_registry.serve(HONEST_FILES))
+    (local_registry.path / CHECKSUMS_FILENAME).write_text('not json')
+    download_path = component.source.download(component, str(tmp_path / 'managed'))
+
+    with pytest.raises(FetchingError, match='is corrupted'):
+        dependency_validate(component, download_path)
+
+
+def test_download_removes_cache_when_validation_fails(local_registry, component, tmp_path):
+    """A broken symbolic link makes the hash calculation fail instead of returning a hash."""
+    component.component_hash = hash_all_files(local_registry.serve(HONEST_FILES))
+    local_registry.serve(HONEST_FILES, symlinks={'broken.c': 'missing.c'})
+    download_path = tmp_path / 'managed'
+
+    with pytest.raises(ProcessingError):
+        component.source.download(component, str(download_path))
+
+    assert not download_path.exists()
+    assert not Path(component.source.component_cache_path(component)).exists()
+
+
+def test_download_replaces_cache_that_cannot_be_validated(local_registry, component, tmp_path):
+    component.component_hash = hash_all_files(local_registry.serve(HONEST_FILES))
+    component.source.download(component, str(tmp_path / 'first'))
+    cache_path = Path(component.source.component_cache_path(component))
+    (cache_path / 'broken.c').symlink_to('missing.c')
+
+    component.source.download(component, str(tmp_path / 'second'))
+
+    assert not (tmp_path / 'second' / 'broken.c').is_symlink()
+    assert (tmp_path / 'second' / 'CMakeLists.txt').is_file()
