@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2022-2025 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 """Component source that downloads components from web service"""
 
@@ -32,7 +32,7 @@ from idf_component_tools.hash_tools.checksums import ChecksumsManager, Checksums
 from idf_component_tools.hash_tools.constants import CHECKSUMS_FILENAME
 from idf_component_tools.hash_tools.errors import ChecksumsParseError, ValidatingHashError
 from idf_component_tools.hash_tools.validate import (
-    validate_hash_eq_hashdir,
+    validate_registry_hash,
 )
 from idf_component_tools.semver import SimpleSpec
 from idf_component_tools.utils import Literal
@@ -305,7 +305,12 @@ class WebServiceSource(BaseSource):
 
         if os.path.exists(component_cache_path) and os.path.isdir(component_cache_path):
             try:
-                validate_hash_eq_hashdir(component_cache_path, component.component_hash)
+                validate_registry_hash(
+                    component_cache_path,
+                    component.component_hash,
+                    name=self.normalized_name(component.name),
+                    version=str(component.version),
+                )
                 copy_directory(component_cache_path, download_path)
                 return download_path
             except ValidatingHashError:
@@ -331,10 +336,9 @@ class WebServiceSource(BaseSource):
                 url,
             )
 
-            # Download archive, unpack to the cache directory and copy to the download directory
+            # Download archive and unpack to the cache directory
             archive_path = download_archive(url, tempdir)
             unpack_archive(archive_path, component_cache_path)
-            copy_directory(component_cache_path, download_path)
 
             debug(
                 'Downloading checksums for component %s@%s from %s',
@@ -343,10 +347,9 @@ class WebServiceSource(BaseSource):
                 checksums_url,
             )
 
-            # Download file hashes and copy to cache and download directories
+            # Download file hashes and copy to the cache directory
             checksums_path = download_file(checksums_url, tempdir, filename=CHECKSUMS_FILENAME)
             shutil.copy2(checksums_path, component_cache_path)
-            shutil.copy2(checksums_path, download_path)
         except (KeyError, FetchingError) as e:
             hint(
                 'The download failure may be caused by corrupted local storage. Please check manually.'
@@ -358,6 +361,25 @@ class WebServiceSource(BaseSource):
             )
         finally:
             shutil.rmtree(tempdir)
+
+        # Validate in the cache, so a rejected component never reaches the download directory
+        try:
+            validate_registry_hash(
+                component_cache_path,
+                component.component_hash,
+                name=self.normalized_name(component.name),
+                version=str(component.version),
+            )
+        except ValidatingHashError as e:
+            shutil.rmtree(component_cache_path, ignore_errors=True)
+            raise FetchingError(
+                f'The downloaded component "{component.name}" does not match the hash sum '
+                f'recorded in the "dependencies.lock" file and was not installed. '
+                f'If the problem persists, please report this issue to the component registry '
+                f'maintainers.\n{e}'
+            )
+
+        copy_directory(component_cache_path, download_path)
 
         return download_path
 
