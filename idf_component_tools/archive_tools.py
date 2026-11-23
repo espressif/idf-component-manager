@@ -1,19 +1,34 @@
-# SPDX-FileCopyrightText: 2022-2025 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 """Set of tools to work with archives"""
 
+import os
+import platform
 import re
 import tarfile
 import typing as t
+from functools import lru_cache
 from pathlib import Path
 from shutil import get_archive_formats
 
 from .errors import FatalError
 from .file_tools import prepare_empty_directory
+from .messages import warn
 
 
 class ArchiveError(FatalError):
     pass
+
+
+# Extraction filters (PEP 706) were also backported to security releases (3.8.17, 3.9.17,
+# 3.10.12, 3.11.4), so check for the feature instead of the Python version, as recommended in
+# https://docs.python.org/3/library/tarfile.html#supporting-older-python-versions
+HAS_TAR_EXTRACTION_FILTER = hasattr(tarfile, 'data_filter')
+
+# Known bypasses of the extraction filters (https://github.com/python/cpython/issues/135034,
+# CVE-2025-4517 and others) were fixed in 3.9.23, 3.10.18, 3.11.13, 3.12.11 and 3.13.4.
+# The fix added os.path.ALLOW_MISSING, so check for it. It is also missing without filters.
+HAS_PATCHED_TAR_EXTRACTION_FILTER = hasattr(os.path, 'ALLOW_MISSING')
 
 
 KNOWN_MIME_TYPES = [
@@ -74,6 +89,41 @@ def is_known_format(fmt):
     return False
 
 
+@lru_cache(maxsize=None)
+def _warn_unpatched_tar_extraction_filter() -> None:
+    """Warn once per run instead of for every extracted archive."""
+    warn(
+        f'Python {platform.python_version()} cannot reliably prevent tar archives from '
+        'writing files outside the destination directory, because its tar extraction filter '
+        '(PEP 706) is missing or has known bypasses. Please update Python to the latest '
+        'patch release (at least 3.10.18, 3.11.13, 3.12.11 or 3.13.4).'
+    )
+
+
+def safe_extractall(tar: tarfile.TarFile, destination_directory: t.Union[str, Path]) -> None:
+    """Extract all members of ``tar`` without writing outside ``destination_directory``.
+
+    Uses the ``data`` extraction filter (PEP 706), which rejects absolute and ``..`` paths,
+    links pointing outside the destination and special files. On Python versions without
+    the filter or with known bypasses of it, a warning is shown. Without the filter, the
+    archive is extracted without these checks.
+
+    :raises ArchiveError: if the filter rejects a member
+    """
+    # Remove when all supported Python versions have the patched filter
+    if not HAS_PATCHED_TAR_EXTRACTION_FILTER:
+        _warn_unpatched_tar_extraction_filter()
+
+    if not HAS_TAR_EXTRACTION_FILTER:
+        tar.extractall(destination_directory)  # noqa: S202
+        return
+
+    try:
+        tar.extractall(destination_directory, filter='data')
+    except tarfile.FilterError as e:
+        raise ArchiveError(str(e)) from e
+
+
 def unpack_tar(file, destination_directory):
     """Unpack .(tar.|t)(xz|gz|bz2) file"""
     try:
@@ -83,7 +133,9 @@ def unpack_tar(file, destination_directory):
         raise ArchiveError(f'{file} is not a valid tar archive')
 
     try:
-        tar.extractall(destination_directory)  # noqa: S202
+        safe_extractall(tar, destination_directory)
+    except ArchiveError as e:
+        raise ArchiveError(f'Cannot extract archive "{file}": {e}') from e
     finally:
         tar.close()
 

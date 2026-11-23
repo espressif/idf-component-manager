@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: 2024-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
+import io
 import json
+import tarfile
 
 import pytest
 
 from idf_component_manager.core import ComponentManager
-from idf_component_tools.archive_tools import pack_archive
+from idf_component_tools.archive_tools import HAS_TAR_EXTRACTION_FILTER, pack_archive
 from idf_component_tools.errors import FatalError, FetchingError
 from idf_component_tools.registry.multi_storage_client import MultiStorageClient
 from tests.network_test_utils import use_vcr_or_real_env
@@ -127,3 +129,28 @@ def test_create_example_reports_all_download_errors(tmp_path, monkeypatch):
 
     for url in missing_urls:
         assert url in str(e.value)
+
+
+@pytest.mark.skipif(
+    not HAS_TAR_EXTRACTION_FILTER,
+    reason='Python without tar extraction filters (PEP 706)',
+)
+def test_create_example_rejects_archive_with_path_traversal(tmp_path, monkeypatch):
+    """Example archives with ``..`` members must not escape the project directory."""
+    archive_path = tmp_path / 'evil.tgz'
+    with tarfile.open(archive_path, mode='w:gz') as tar:
+        info = tarfile.TarInfo('../escape.txt')
+        payload = b'tar-slip-sentinel'
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+    monkeypatch.setattr(
+        MultiStorageClient, 'example_urls', lambda *_: iter([archive_path.as_uri()])
+    )
+
+    manager = ComponentManager(path=str(tmp_path))
+    with pytest.raises(FatalError, match='Cannot extract example archive'):
+        manager.create_project_from_example(
+            'test_component_manager/cmp:evil', path=str(tmp_path / 'project')
+        )
+
+    assert not (tmp_path / 'escape.txt').exists()
