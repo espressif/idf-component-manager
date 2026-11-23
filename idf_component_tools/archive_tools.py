@@ -95,8 +95,8 @@ def _warn_unpatched_tar_extraction_filter() -> None:
     warn(
         f'Python {platform.python_version()} cannot reliably prevent tar archives from '
         'writing files outside the destination directory, because its tar extraction filter '
-        '(PEP 706) is missing or has known bypasses. Please update Python to the latest '
-        'patch release (at least 3.10.18, 3.11.13, 3.12.11 or 3.13.4).'
+        '(PEP 706) is missing or has known bypasses. Please update to Python 3.9.23, 3.10.18, '
+        '3.11.13, 3.12.11, 3.13.4 or newer. Python 3.7 and 3.8 have no fixed release.'
     )
 
 
