@@ -159,6 +159,24 @@ def test_modified_file_rejected(component, changed_file):
         )
 
 
+@pytest.mark.parametrize(
+    'link, target',
+    [
+        # hash_dir skips links to directories
+        ('alias', 'examples'),
+        ('link.c', 'CMakeLists.txt'),
+    ],
+)
+def test_symlink_rejected(component, link, target):
+    expected_hash = hash_all_files(component)
+    (component / link).symlink_to(target)
+
+    with pytest.raises(HashNotEqualError, match=f'symbolic link "{link}"'):
+        validate_registry_hash_eq_downloaded_files(
+            component, expected_hash, name=NAME, version=VERSION
+        )
+
+
 def test_file_at_excluded_path_rejected(tmp_path):
     """A file added at a path that the manifest excludes must not pass."""
     root = tmp_path / 'cmp'

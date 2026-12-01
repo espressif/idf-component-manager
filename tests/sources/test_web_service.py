@@ -10,7 +10,7 @@ import pytest
 
 from idf_component_manager.dependencies import dependency_validate
 from idf_component_tools.archive_tools import ArchiveError, pack_archive
-from idf_component_tools.errors import FetchingError, ProcessingError
+from idf_component_tools.errors import FetchingError
 from idf_component_tools.hash_tools.calculate import hash_all_files
 from idf_component_tools.hash_tools.checksums import ChecksumsManager
 from idf_component_tools.hash_tools.constants import CHECKSUMS_FILENAME
@@ -231,6 +231,20 @@ def test_download_rejects_component_not_matching_lock_hash(
     assert not Path(component.source.component_cache_path(component)).exists()
 
 
+def test_download_rejects_symlink(local_registry, component, tmp_path):
+    """A tar archive can contain a link to a directory, whose files the hash would not cover."""
+    files = {**HONEST_FILES, 'src/led.c': 'void led_on(void) {}\n'}
+    component.component_hash = hash_all_files(local_registry.serve(files))
+    local_registry.serve(files, symlinks={'alias': 'src'})
+    download_path = tmp_path / 'managed_components' / 'espressif__cmp'
+
+    with pytest.raises(FetchingError, match='symbolic link "alias"'):
+        component.source.download(component, str(download_path))
+
+    assert not download_path.exists()
+    assert not Path(component.source.component_cache_path(component)).exists()
+
+
 # The table key uses the name as the registry lists it: with namespace, lowercase
 @pytest.mark.parametrize('lock_name', ['espressif/cmp', 'cmp', 'Espressif/CMP'])
 def test_download_accepts_legacy_hash_and_uses_cache(
@@ -339,13 +353,19 @@ def test_invalid_checksums_reported_as_corrupted(local_registry, component, tmp_
         dependency_validate(component, download_path)
 
 
-def test_download_removes_cache_when_validation_fails(local_registry, component, tmp_path):
-    """A broken symbolic link makes the hash calculation fail instead of returning a hash."""
+def test_download_removes_cache_when_validation_fails(
+    local_registry, component, tmp_path, monkeypatch
+):
+    """An error other than a hash mismatch, e.g. an unreadable file, also removes the cache."""
     component.component_hash = hash_all_files(local_registry.serve(HONEST_FILES))
-    local_registry.serve(HONEST_FILES, symlinks={'broken.c': 'missing.c'})
+
+    def unreadable_file(*args, **kwargs):
+        raise PermissionError('Permission denied')
+
+    monkeypatch.setattr('idf_component_tools.hash_tools.validate.hash_all_files', unreadable_file)
     download_path = tmp_path / 'managed'
 
-    with pytest.raises(ProcessingError):
+    with pytest.raises(PermissionError):
         component.source.download(component, str(download_path))
 
     assert not download_path.exists()
