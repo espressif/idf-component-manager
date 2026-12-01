@@ -158,7 +158,8 @@ def validate_registry_hash_eq_downloaded_files(
     :param name: Component name with namespace, normalized like the registry lists it,
         e.g. ``espressif/led_strip``
     :param version: Component version, as listed by the registry
-    :raises HashNotEqualError: Hash does not match expected hash
+    :raises HashNotEqualError: Hash does not match expected hash, or the component contains a
+        symbolic link
     """
 
     files_hash = LEGACY_REGISTRY_HASHES.get(

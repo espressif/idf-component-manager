@@ -3,14 +3,19 @@
 """Component hashes stored by the ESP Component Registry that differ from the hash of every
 file in the downloadable archive.
 
-The registry computes ``component_hash`` once at upload. It is recorded in lock files, so it
-cannot be changed. For these versions it was computed with older rules, for example
-without the manifest's file filters (before May 2025), or with the filters while the
-archive also contained files that the filters exclude. Each entry maps a key computed by
-``legacy_registry_hash_key`` from the namespace, name, version and stored hash to the hash
-of every file in the archive, see ``hash_all_files``. The key includes the version, because
-versions that differ only in files the stored hash does not cover (e.g. ``idf_component.yml``)
-share the stored hash.
+The client checks a downloaded component by hashing every file in it, see
+``hash_all_files``, and comparing the result with the ``component_hash`` recorded in the
+lock file. The registry computes ``component_hash`` once at upload, and since November 2026
+it is the hash of every file in the archive. Older versions were hashed with older rules,
+for example without the manifest's file filters (before May 2025), or with the filters
+while the archive also contained files that the filters exclude.
+
+The registry cannot recompute these hashes: lock files record them, and clients raise
+``InvalidComponentHashError`` when the hash listed by the registry differs from the one in
+the lock file. Instead, each entry maps a key computed by ``legacy_registry_hash_key`` from
+the namespace, name, version and stored hash to the hash of every file in the archive. The
+key includes the version, because versions that differ only in files the stored hash does
+not cover (e.g. ``idf_component.yml``) share the stored hash.
 
 Generated from all published versions on 2026-11-26. Do not edit by hand.
 """
