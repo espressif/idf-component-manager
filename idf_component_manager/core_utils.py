@@ -12,6 +12,7 @@ from idf_component_tools import notice
 from idf_component_tools.constants import DEFAULT_NAMESPACE, MANIFEST_FILENAME
 from idf_component_tools.errors import ComponentModifiedError, FatalError, ModifiedComponent
 from idf_component_tools.file_tools import (
+    check_no_reserved_files,
     check_unexpected_component_files,
     validate_example_path_format,
 )
@@ -62,10 +63,13 @@ def get_validated_manifest(manifest_manager: ManifestManager, path: str) -> Mani
     :return: The validated Manifest object.
 
     :raises ManifestError: If the manifest file is invalid.
+    :raises FatalError: If the component root contains a file name reserved for the
+        IDF Component Manager.
     """
     manifest = manifest_manager.load()
     validate_examples_manifest(path)
     check_unexpected_component_files(path)
+    check_no_reserved_files(path)
     return manifest
 
 
