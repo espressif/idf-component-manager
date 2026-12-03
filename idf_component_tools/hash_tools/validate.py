@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2023-2025 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2023-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 import re
 import typing as t
@@ -6,7 +6,7 @@ from pathlib import Path
 
 from idf_component_tools.manager import ManifestManager
 
-from .calculate import hash_dir, hash_file
+from .calculate import hash_all_files, hash_dir, hash_file, hash_object
 from .checksums import ChecksumsManager, ChecksumsModel
 from .constants import CHECKSUMS_FILENAME, HASH_FILENAME, SHA256_RE
 from .errors import (
@@ -16,6 +16,7 @@ from .errors import (
     HashNotFoundError,
     HashNotSHA256Error,
 )
+from .legacy_registry_hashes import LEGACY_REGISTRY_HASHES
 
 
 def is_hash_valid(hash):
@@ -120,6 +121,51 @@ def validate_hash_eq_hashdir(root: t.Union[str, Path], expected_hash: str) -> No
     )
 
     if not is_valid:
+        raise HashNotEqualError(
+            f'Hash of the component in "{root}" does not match expected hash "{expected_hash}"'
+        )
+
+
+def legacy_registry_hash_key(name: str, version: str, component_hash: str) -> str:
+    """Return the key of a version in LEGACY_REGISTRY_HASHES.
+
+    :param name: Component name with namespace, normalized like the registry lists it,
+        e.g. ``espressif/led_strip``
+    :param version: Component version, as listed by the registry
+    :param component_hash: Component hash stored by the registry, as recorded in the lock file
+    :return: SHA-256 hex digest of the namespace, name, version and component hash
+    """
+    namespace, component_name = name.split('/', 1)
+    return hash_object({
+        'namespace': namespace,
+        'name': component_name,
+        'version': version,
+        'component_hash': component_hash,
+    })
+
+
+def validate_registry_hash_eq_downloaded_files(
+    root: t.Union[str, Path], expected_hash: str, *, name: str, version: str
+) -> None:
+    """Validate a component downloaded from the ESP Component Registry against its component hash.
+
+    Every file of the component is hashed, so files that the component's manifest excludes are
+    checked too. For versions whose stored hash was computed with older rules,
+    LEGACY_REGISTRY_HASHES gives the hash of every file in their archive.
+
+    :param root: Path to the component
+    :param expected_hash: Expected hash of the component, as recorded in the lock file
+    :param name: Component name with namespace, normalized like the registry lists it,
+        e.g. ``espressif/led_strip``
+    :param version: Component version, as listed by the registry
+    :raises HashNotEqualError: Hash does not match expected hash, or the component contains a
+        symbolic link
+    """
+
+    files_hash = LEGACY_REGISTRY_HASHES.get(
+        legacy_registry_hash_key(name, version, expected_hash), expected_hash
+    )
+    if hash_all_files(root) != files_hash:
         raise HashNotEqualError(
             f'Hash of the component in "{root}" does not match expected hash "{expected_hash}"'
         )

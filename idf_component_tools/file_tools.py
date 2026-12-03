@@ -13,6 +13,7 @@ from pathvalidate import ValidationError, validate_filename
 
 from idf_component_tools.errors import FatalError
 from idf_component_tools.git_client import GitClient
+from idf_component_tools.hash_tools.constants import CHECKSUMS_FILENAME, HASH_FILENAME
 from idf_component_tools.messages import warn
 
 DEFAULT_EXCLUDE = [
@@ -222,6 +223,25 @@ def check_unexpected_component_files(path: t.Union[str, Path]) -> None:
                 'Please check if these files should be ignored'.format(
                     files=', '.join(unexpected_files), path=os.path.relpath(root, start=str(path))
                 )
+            )
+
+
+def check_no_reserved_files(path: t.Union[str, Path]) -> None:
+    """
+    Reject files in the component root whose names are reserved for the IDF Component Manager.
+
+    The component manager writes these files itself after a download, and the
+    ESP Component Registry rejects uploads that contain them.
+
+    :param path: The path to the component directory.
+    :raises FatalError: If the component root contains a reserved file.
+    """
+    for filename in (CHECKSUMS_FILENAME, HASH_FILENAME):
+        if (Path(path) / filename).exists():
+            raise FatalError(
+                f'File "{filename}" is not allowed in the root of the component. '
+                'This file name is reserved for the IDF Component Manager. '
+                'Please remove it or exclude it in the "files" section of the manifest.'
             )
 
 

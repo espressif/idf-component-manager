@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2022-2025 Espressif Systems (Shanghai) CO LTD
+# SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
 import logging
 import os
@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from idf_component_tools import LOGGING_NAMESPACE
+from idf_component_tools.errors import FatalError
 from idf_component_tools.file_tools import (
+    check_no_reserved_files,
     check_unexpected_component_files,
     copy_filtered_directory,
     directory_size,
@@ -258,6 +260,22 @@ def test_check_suspicious_component_files(release_component_path, tmp_path, capl
             'Unexpected files "CMakeCache.txt" found in the component directory "dev"'
             in caplog.records[0].message
         )
+
+
+@pytest.mark.parametrize('filename', ['CHECKSUMS.json', '.component_hash'])
+def test_check_no_reserved_files_in_root(tmp_path, filename):
+    (tmp_path / filename).write_text('{}')
+
+    with pytest.raises(FatalError, match=f'"{filename}" .* reserved for the IDF Component Manager'):
+        check_no_reserved_files(tmp_path)
+
+
+def test_check_no_reserved_files_allows_subdirectories(tmp_path):
+    (tmp_path / 'vendor').mkdir()
+    (tmp_path / 'vendor' / 'CHECKSUMS.json').write_text('{}')
+    (tmp_path / 'vendor' / '.component_hash').write_text('abc')
+
+    check_no_reserved_files(tmp_path)
 
 
 def test_directory_size(tmp_path, file_with_size):
