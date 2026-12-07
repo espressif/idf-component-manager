@@ -30,9 +30,6 @@ class TestComponentWebServiceSource:
     LOCALHOST_HASH = '02d9269ed8690352e6bfc5f6a6c60e859fa6cbfc56efe75a1199b35bdd6c54c8'
     # pragma: allowlist nextline secret
     CMP_HASH = '15a658f759a13f1767ca3810cd822e010aba1e36b3a980d140cc5e80e823f422'
-    # component_hash of test_component_manager/cmp@1.0.1 in test_fetch_webservice.yaml
-    # pragma: allowlist nextline secret
-    CMP_1_0_1_HASH = 'f441dcb07bbd33207517672e45dbb9eac365ca23a2926ab2b57d24eeadd9c56a'
 
     def test_cache_path(self):
         source = WebServiceSource(registry_url='https://example.com/api')
@@ -60,11 +57,12 @@ class TestComponentWebServiceSource:
             registry_url=original_registry,  # use a different registry_url for testing
             system_cache_path=cache_dir,
         )
+        cmp_version = source.versions('test_component_manager/cmp', spec='1.0.1').versions[0]
         cmp = SolvedComponent(
             name='test_component_manager/cmp',
             version=ComponentVersion('1.0.1'),
             source=source,
-            component_hash=self.CMP_1_0_1_HASH,
+            component_hash=cmp_version.component_hash,
         )
 
         download_path = str(tmp_path / 'test_download')
